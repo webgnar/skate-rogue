@@ -814,6 +814,23 @@ board are kept. END RUN gives up. After the third continue, the next fall ends t
 continues left as hearts beside the floor, and the run summary says how many were used. Quitting from the pause card
 ends the run without offering one.
 
+#### Picking a run back up
+
+Built Dec 7, 2026 (zack: "continue where at the level they were last at instead of starting all over"; picked "resume
+a quit run, free" over act checkpoints). Closing the app (or the phone killing it) no longer loses the run. The phone
+keeps the run as it stood at the start of the floor it's on (`src/run/run-save.ts`): floor and road, seed, boons, board
+mods, gear wear, the deck's graphic, cash, the run's score and Stoken, continues left and the Heat carried in. The
+title then shows **CONTINUE** with where it picks up ("ACT 3-2") and a smaller **NEW RUN**, which drops it. A resumed
+run starts that floor over from its start, exactly as a continue would; nothing inside a floor is kept.
+
+- It's kept at every floor start, and again as soon as the next floor is decided at the gate.
+- A bail spends its continue the moment the card comes up, so closing the app on the card can't dodge it.
+- It's wiped when the run ends (a win, the last bail, QUIT RUN), and the run's Stoken still only banks then.
+- Closing the app on a boon pick, the shop or an act-break cutscene starts the floor just cleared over (its pick comes again, the same cards).
+- A daily run is only picked up the same day. Test links (`?floor`, `?bot` ...) never pick it up or keep their own.
+- Free, and no Stoken or continue is spent on it. When the game goes to one life, this stays: it's a pause, not an
+  extra life.
+
 ## Procedural generation
 
 The generator is QFS Survivor's, ported to TypeScript and extended.

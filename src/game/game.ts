@@ -19,6 +19,7 @@ import { freshGear, GEAR, replace, type Gear, type GearPart } from '../run/gear'
 import { noBustedTime } from '../sim/supply';
 import { SupplyView } from '../render/supply-view';
 import { loadSave, whole, writeSave } from '../run/save';
+import { clearRun, writeRun, type RunSave } from '../run/run-save';
 import { comboOf, DICE, NO_HEAD_START, prizeLabel, rollName, rollsFor, settle, type Combo, type Face, type PrizeLabel, type Roll } from '../run/dice';
 import { boonsOfType, Missions, PX_PER_M, statsOf, type MissionsView, type MissionTick, type Stat } from '../run/missions';
 import { gnarCards, gnarCarry, withGnar } from '../run/gnar';
@@ -135,6 +136,7 @@ export interface RunMeta {
   boons?: Held[];
   danger?: number;
   escape?: number;
+  resume?: RunSave; // the run kept on the phone (src/run/run-save.ts): pick it up where it was
 }
 
 // what the playtest bot reads off the game (?bot&debug): where it is, what it found, how its runs ended
@@ -501,6 +503,7 @@ export class Game {
     this.tutorial = meta.tutorial ?? false;
     this.road = this.firstRoad();
     this.board = newBoard(DECK_SLOTS[meta.loadout.deck]);
+    if (meta.resume) this.pickUp(meta.resume);
     this.level = this.makeLevel();
     this.sim = new FloorSim(this.level);
     this.skyView.reset(this.sim.sky);
@@ -543,7 +546,7 @@ export class Game {
     this.view.scene.add(this.ghostMesh);
     this.view.scene.add(this.smashFx.group, this.smashFx.warm);
     this.hud.missions(this.missions.view(loadSave().stoken));
-    if (!this.tutorial) this.headStart();
+    if (!this.tutorial && !meta.resume) this.headStart();
     this.playtest = { seed, floor: 0, label: '', district: this.biome, state: '', sim: '', x: 0, y: 0, mode: '', speed: 0, clip: '', boons: [], findings: [], floors: [], runs: [] };
     this.startFloor();
   }
@@ -780,6 +783,8 @@ export class Game {
     }
     this.boonFx.setBoons(this.boons);
     this.floorStart = { run: Object.assign(new RunScore(), this.run), gear: { ...this.gear }, busted: { ...this.bustedSec }, carry: this.carry };
+    this.floorMissions = this.missions.snapshot();
+    this.keepRun();
     //(act 3's first floor starts hunted, as an escape does: the drones followed you up, src/sim/drones.ts huntSpots)
     const roadHeat = Math.max(this.road.kind === 'hot' ? ROADS.hotHeat : 0, this.road.kind === 'escape' || this.level.hunt?.length ? ESCAPE.startHeat : 0);
     const mods = withGnar(withLoadout(skaterMods(this.boons), this.meta.loadout), this.gnar);
@@ -983,6 +988,8 @@ export class Game {
     this.pending = { floor, road };
     this.state = 'skate';
     this.input.clear();
+    //kept as the next floor's start: closing the app now picks up there, not on the floor just cleared
+    if (!this.tutorial && !this.tutorialOut) this.keepRun({ floor, road: floorRoad(road) });
     if (this.tutorial) {
       this.tutorial = false;
       this.tutorialOut = true;
@@ -1274,6 +1281,7 @@ export class Game {
   private endRun(now: number, caught: boolean, won = false): void {
     if (this.autopilot) this.playtest.runs.push({ floor: this.floor, won, caught, score: this.run.score });
     this.openMenu('over', now);
+    if (this.keepRuns) clearRun(); // the run's over: nothing to pick up
     const save = loadSave();
     const newBest = this.run.score > save.best;
     const today = dayKey();
@@ -1378,6 +1386,8 @@ export class Game {
   // a bail or a bust: a continue while there are any left, else the run's over
   private fell(now: number, caught: boolean): void {
     if (this.continuesLeft <= 0 || !this.floorStart) return this.endRun(now, caught);
+    //the continue's spent the moment the card's up: closing the app on it can't dodge the bail
+    this.keepRun({ floor: this.floor, road: this.road, continuesLeft: this.continuesLeft - 1, fromStart: true });
     this.contCaught = caught;
     this.openMenu('cont', now);
     this.hud.cont({ caught, left: this.continuesLeft, floor: this.floor });
@@ -1402,6 +1412,66 @@ export class Game {
 
   private get skater(): Skater {
     return this.sim.skater;
+  }
+
+  // a real run is kept on the phone (src/run/run-save.ts) once main.ts says so: off for test links, the bot and
+  // under the title until SKATE (or a never-skated run would be offered back next time)
+  private keepRuns = false;
+  private floorMissions: number[] = []; // the run's mission counts at this floor's start
+
+  startKeeping(): void {
+    this.keepRuns = true;
+    this.keepRun();
+  }
+
+  // the run as it stands, kept for picking up later. At a floor's start (or the next floor's, `at`, once it's decided
+  // at the gate) the live run is that floor's start; `fromStart` keeps this floor's start instead (a bail's continue)
+  private keepRun(at?: { floor: number; road: Road; continuesLeft?: number; fromStart?: boolean }): void {
+    if (!this.keepRuns || this.tutorial || this.autopilot) return;
+    const start = at?.fromStart ? this.floorStart : null;
+    writeRun({
+      v: 1,
+      seed: this.seed,
+      skater: this.meta.loadout.skater,
+      deck: this.meta.loadout.deck,
+      gnar: this.gnar,
+      daily: this.meta.daily ? dayKey() : '',
+      floor: at?.floor ?? this.floor,
+      road: at?.road ?? this.road,
+      nextRoad: this.nextRoad,
+      act3Retries: this.act3Retries,
+      boons: this.boons,
+      board: this.board,
+      gear: { ...(start?.gear ?? this.gear) },
+      busted: { ...(start?.busted ?? this.bustedSec) },
+      deckArt: this.deckArt,
+      shopVisits: this.shopVisits,
+      shoppedAfter: this.shoppedAfter,
+      continuesLeft: at?.continuesLeft ?? this.continuesLeft,
+      carry: start?.carry ?? this.carry,
+      run: { ...(start?.run ?? this.run) } as unknown as Record<string, number>,
+      missions: at?.fromStart ? this.floorMissions : this.missions.snapshot(),
+    });
+  }
+
+  // the kept run, put back before its floor's built (the constructor): everything a floor start needs
+  private pickUp(r: RunSave): void {
+    this.seed = r.seed;
+    this.floor = r.floor;
+    this.road = r.road;
+    this.nextRoad = r.nextRoad;
+    this.act3Retries = r.act3Retries;
+    this.boons = r.boons;
+    if (r.board.length) this.board = r.board;
+    this.gear = { ...r.gear };
+    this.bustedSec = { ...r.busted };
+    if (r.deckArt.id !== STOCK_DECK.id) this.setDeckArt(r.deckArt); // (the first run's plain stock is the rig's own)
+    this.shopVisits = r.shopVisits;
+    this.shoppedAfter = r.shoppedAfter;
+    this.continuesLeft = r.continuesLeft;
+    this.carry = r.carry;
+    this.run = Object.assign(new RunScore(), r.run);
+    this.missions.putBack(r.missions);
   }
 
   // a tap on a boon card, or keys 1-3
