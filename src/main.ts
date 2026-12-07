@@ -38,6 +38,7 @@ import { forceSet, handSets, useHandSets } from './gen/hand-sets';
 import { useLevelEdits } from './gen/level-edits';
 import { dailySeed, dayKey, FULL_LIBRARY, has, libraryOf, type UnlockId } from './run/meta';
 import { loadSave, writeSave } from './run/save';
+import { clearRun, loadRun } from './run/run-save';
 import { resetAndReload, resetFromLink } from './run/reset';
 import { GNAR_RULES, gnarOpen, MAX_GNAR } from './run/gnar';
 import { MetaScreen } from './ui/meta-screen';
@@ -487,14 +488,18 @@ async function start() {
   const save = loadSave();
   const all = params.has('unlockall');
   const owns = (id: UnlockId) => all || has(save.unlocked, id);
-  const daily = params.has('daily') && owns('daily');
+  //the run kept on the phone (src/run/run-save.ts), picked up on a plain visit: its skater, deck, Gnar level and daily
+  //run with it. Test and dev links never touch it (they neither pick it up nor keep their own)
+  const devLink = ['floor', 'seed', 'biome', 'daily', 'gnar', 'escape', 'boons', 'bot', 'cutscene', 'from', 'clouds', 'sewer', 'shop', 'ship', 'ending', 'tutorial', 'skater'].some((k) => params.has(k));
+  const resume = devLink ? null : loadRun(dayKey());
+  const daily = resume ? !!resume.daily : params.has('daily') && owns('daily');
   const fixedSeed = daily ? dailySeed() : Number(params.get('seed')) || 0;
   const seed = fixedSeed || Math.floor(Math.random() * 1e6);
 
   //?skater=lou-gnar (keanu, roxy, goldie) rides one without unlocking it
   const urlSkater = params.get('skater');
-  const skater = isSkater(urlSkater) ? urlSkater : owns(save.skater) ? save.skater : 'webster';
-  const deck = owns(save.deck) ? save.deck : 'popsicle';
+  const skater = resume ? resume.skater : isSkater(urlSkater) ? urlSkater : owns(save.skater) ? save.skater : 'webster';
+  const deck = resume ? resume.deck : owns(save.deck) ? save.deck : 'popsicle';
   //the loading screen (src/ui/loading.ts): every model (the car-hop damage too), tile sheet and the skater, all at once
   //?models=new rides the Meshy rebuilds (DEV TOOLS MODELS), ?models=old the old skaters
   const meshy = meshyModels(params);
@@ -525,11 +530,11 @@ async function start() {
   const danger = Math.min(3, Math.max(1, Math.floor(Number(params.get('danger')) || 1)));
   //a new phone starts on the tutorial floor (?tutorial shows it again; a test URL skips it)
   const testing = ['floor', 'seed', 'biome', 'daily', 'gnar', 'escape', 'boons', 'bot', 'cutscene'].some((k) => params.has(k));
-  const tutorial = params.has('tutorial') || (!save.tutorialDone && save.best === 0 && !testing);
+  const tutorial = params.has('tutorial') || (!save.tutorialDone && save.best === 0 && !testing && !resume);
   //the Gnar level: what the save picked, up to what's been won (?gnar=3 forces one for testing); never on a daily run
   const urlGnar = params.get('gnar');
   const open = all ? MAX_GNAR : gnarOpen(save.wins, save.gnar);
-  const gnar = daily || tutorial ? 0 : urlGnar !== null ? Math.min(MAX_GNAR, Math.max(0, Number(urlGnar) || 0)) : Math.min(save.gnarPick, open);
+  const gnar = resume ? resume.gnar : daily || tutorial ? 0 : urlGnar !== null ? Math.min(MAX_GNAR, Math.max(0, Number(urlGnar) || 0)) : Math.min(save.gnarPick, open);
   const library = all ? FULL_LIBRARY : libraryOf(save.unlocked);
   //the leaderboards: every finished run posts itself (once there's a tag); a daily run also goes on today's board
   const scores = new BoardPanel(document.getElementById('scores')!, document.querySelector<HTMLElement>('#over [data-scores]')!);
@@ -546,8 +551,10 @@ async function start() {
     //the leaderboard lives on our own server, so it stays off on the portal and in the app (docs/CRAZYGAMES.md)
     if (result && !STORE_BUILD) void scores.runEnded({ score: result.score, floor: result.floor, ...(day ? { day } : {}), ...(gnar ? { gnar } : {}) });
   };
-  const game = new Game(seed, fixedSeed > 0, view, sprite, input, hud, startAt, { loadout: { skater, deck }, library, daily, tutorial, gnar, boons: parseBoons(params.get('boons')), danger, escape });
+  const game = new Game(seed, fixedSeed > 0, view, sprite, input, hud, startAt, { loadout: { skater, deck }, library, daily, tutorial, gnar, boons: parseBoons(params.get('boons')), danger, escape, ...(resume ? { resume } : {}) });
   skipMission = (i) => game.skipMission(i);
+  //a real run (not a test link or the bot) is kept on the phone from its first push (src/run/run-save.ts)
+  const keepRuns = !devLink && params.get('bot') === null;
   built();
   //?bot hands the button to the playtest bot (src/bot): ?bot=mash presses at random, ?bot=high goes for the top route, ?turbo=4 runs it 4x faster
   if (params.has('clouds')) game.startOnClouds();
@@ -813,8 +820,15 @@ async function start() {
         game.titleDraw = null;
         input.clear();
         view.resize();
+        if (keepRuns) game.startKeeping();
       },
-    }, save.best);
+      //NEW RUN over a kept one: drop it and come back straight into a fresh run
+      fresh: () => {
+        clearRun();
+        skipTitleOnce();
+        location.reload();
+      },
+    }, save.best, resume ? (resume.road.kind === 'escape' ? `ACT ${resume.road.act} ESCAPE` : `ACT ${actLabel(resume.floor)}`) : null);
     scene.onArrive = () => screen.arrived();
     if (import.meta.env.DEV) Object.assign(window, { titleScene: scene }); // stills of the way down in headless checks
     screen.show();
@@ -822,6 +836,7 @@ async function start() {
   //the ship between runs (src/ship/aboard.ts): the hub behind the run summary, the ending after act 5's beam.
   //?ship shows the hub on its own (?ship=crew framed on the crew), ?ending plays the ending (?ending=short the
   //later wins' 5 s one), for stills
+  if (!titled && keepRuns) game.startKeeping();
   game.backdrop = (dt) => aboard.backdrop(dt);
   const endingEl = document.getElementById('ending')!;
   const endingCap = endingEl.querySelector<HTMLElement>('.cap')!;

@@ -1994,6 +1994,22 @@ html, body {
   animation: title-go 0.35s cubic-bezier(0.2, 1.8, 0.4, 1) both;
 }
 #title .go:active { transform: skewX(-8deg) translate(3px, 3px); box-shadow: 0 0 0 3px #ff2fb4, 2px 2px 0 3px #000; }
+/* a run kept on the phone (src/run/run-save.ts): CONTINUE picks it up, where it says; NEW RUN drops it */
+#title .go.resume { font-size: clamp(30px, calc(var(--u) * 7.6), 56px); }
+#title .at { font-size: clamp(16px, calc(var(--u) * 4.2), 28px); color: #fff; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000; margin-top: calc(var(--u) * -1); }
+#title .at[hidden] { display: none; }
+#title .newrun {
+  font-size: clamp(15px, calc(var(--u) * 3.8), 24px);
+  color: #fff;
+  padding: 0.3em 0.9em;
+  border: 2px solid #fff;
+  box-shadow: 3px 3px 0 #000;
+  text-shadow: 2px 2px 0 #000;
+  background: rgba(18, 12, 30, 0.55);
+  transform: skewX(-8deg);
+  animation: title-go 0.35s cubic-bezier(0.2, 1.8, 0.4, 1) 0.1s both;
+}
+#title .newrun:active { transform: skewX(-8deg) translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
 #title .best { font-size: clamp(15px, calc(var(--u) * 3.6), 24px); color: #ffe23a; text-shadow: 2px 2px 0 #000; min-height: 1em; }
 /* the music's in: the logo kicks on and then bobs */
 #title.live .mark { animation: title-hit 0.4s cubic-bezier(0.2, 1.8, 0.4, 1), title-bob 1.6s ease-in-out 0.4s infinite alternate; }

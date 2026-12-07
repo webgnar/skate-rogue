@@ -11,7 +11,8 @@ export interface TitleHooks {
   music: () => boolean; // is the music on (the title music would play)
   wake: () => void; // the first tap: make the sound
   down: () => void; // send the title scene's camera down (src/title/title-scene.ts), or skip to the bottom
-  go: () => void; // SKATE: the run starts
+  go: () => void; // SKATE (or CONTINUE): the run starts
+  fresh?: () => void; // NEW RUN, under CONTINUE: the kept run is dropped and a new one starts
 }
 
 // the reloads the game does itself (a new skater, the daily run, a Gnar level) go straight back into a run
@@ -41,14 +42,24 @@ export class TitleScreen {
   private step: 'start' | 'down' | 'go' | 'gone' = 'start';
   private readonly startBtn: HTMLElement;
   private readonly goBtn: HTMLElement;
+  private readonly freshBtn: HTMLElement;
+  private readonly atEl: HTMLElement;
 
   constructor(
     private readonly el: HTMLElement,
     private readonly hooks: TitleHooks,
     best: number,
+    private readonly resumeAt: string | null = null, // a run kept on the phone: where it picks up ("ACT 2-3")
   ) {
     this.startBtn = el.querySelector('.start')!;
     this.goBtn = el.querySelector('.go')!;
+    this.freshBtn = el.querySelector('.newrun')!;
+    this.atEl = el.querySelector('.at')!;
+    if (resumeAt) {
+      this.goBtn.textContent = 'CONTINUE \u25B6';
+      this.goBtn.classList.add('resume');
+      this.atEl.textContent = resumeAt;
+    }
     el.querySelector('.best')!.textContent = best > 0 ? `BEST ${best.toLocaleString('en-US')}` : '';
     //the one button listens on the whole game: the title keeps its presses, so none of them ollie
     el.addEventListener('pointerdown', (e) => {
@@ -56,6 +67,7 @@ export class TitleScreen {
       e.preventDefault();
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest('.newrun')) return this.startFresh();
       this.press(!!t?.closest('.go'));
     });
     el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
@@ -98,8 +110,15 @@ export class TitleScreen {
     if (this.step !== 'down') return;
     this.step = 'go';
     this.goBtn.hidden = false;
+    this.atEl.hidden = this.freshBtn.hidden = !this.resumeAt;
     this.el.classList.remove('flying');
     this.el.classList.add('landed');
+  }
+
+  private startFresh(): void {
+    if (this.step !== 'go' || !this.resumeAt) return;
+    this.step = 'gone';
+    this.hooks.fresh?.();
   }
 
   private leave(): void {

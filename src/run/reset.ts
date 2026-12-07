@@ -3,7 +3,7 @@
 // leaderboard name). ?reset does it on load; ?reset=all also drops the settings, the effect settings and the dev
 // switches. The animation and level editors' drafts are never touched. The pause card's DEV TOOLS has a button.
 import { store } from '../net/portal';
-const PROGRESS = ['gnar-run-save'];
+const PROGRESS = ['gnar-run-save', 'gnar-run-run']; // the save, and the run in progress (src/run/run-save.ts)
 const EVERYTHING = [...PROGRESS, 'gnar-run-settings', 'gnar-run-fx', 'gnar-run-dev'];
 
 export function wipe(all: boolean): void {

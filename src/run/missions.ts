@@ -279,6 +279,11 @@ export class Missions {
     return [...this.live];
   }
 
+  // the counts a snapshot kept (a resumed run, src/run/run-save.ts); left alone if the missions showing have changed
+  putBack(counts: number[]): void {
+    if (counts.length === this.live.length) this.live = counts.map((n) => Math.max(0, n));
+  }
+
   view(bank: number): MissionsView {
     return {
       rank: this.rank,
